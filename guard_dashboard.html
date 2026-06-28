@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شاشة الحارس | نظام مواقف الطوارئ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="container guard-shell">
+  <header class="header">
+    <div class="brand">
+      <img src="hospital_logo.png" alt="شعار المستشفى">
+      <div>
+        <h2>شاشة الحارس</h2>
+        <p>بوابة الدخول الرئيسية / عرض القرار فورًا</p>
+      </div>
+    </div>
+    <div class="clock" id="clock">00:00:00</div>
+  </header>
+
+  <main class="guard-grid">
+    <section class="card">
+      <div class="section-title">
+        <div>
+          <h3>رمز التحقق</h3>
+          <p class="small">اطلب من الموظف مسح QR أو فتح الرابط المباشر.</p>
+        </div>
+        <span class="badge">Live Gate</span>
+      </div>
+
+      <div id="qrcode" class="qr-box">
+        <div class="small">جاري إنشاء رمز QR...</div>
+      </div>
+
+      <div class="link-box">
+        <label>رابط التحقق المباشر</label>
+        <input id="verifyInput" class="input-ltr" readonly value="جاري تجهيز الرابط...">
+        <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
+          <a id="openVerify" class="btn green" target="_blank" rel="noopener">فتح الرابط</a>
+          <button type="button" class="secondary" onclick="copyVerifyUrl()">نسخ الرابط</button>
+        </div>
+      </div>
+
+      <div class="small ltr" id="token" style="margin-top:10px"></div>
+
+      <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:14px">
+        <button type="button" onclick="resetSession()" class="teal">مسح النتيجة</button>
+        <button type="button" onclick="newSession()" class="gray">جلسة جديدة</button>
+      </div>
+    </section>
+
+    <section>
+      <div id="statusDisplay" class="status-box">
+        <div class="big-icon">📱</div>
+        <div class="status-text">بانتظار التحقق</div>
+        <div class="small">سيظهر قرار الدخول هنا تلقائيًا بعد إدخال الرقم الوظيفي</div>
+      </div>
+      <p id="scanTime" class="footer-note"></p>
+
+      <div class="stats-grid" style="margin-top:18px">
+        <div class="stat green"><div class="label">مسموح</div><div class="num">✅</div></div>
+        <div class="stat orange"><div class="label">محدود</div><div class="num">🟧</div></div>
+        <div class="stat red"><div class="label">مرفوض</div><div class="num">❌</div></div>
+        <div class="stat blue"><div class="label">تحديث تلقائي</div><div class="num">1s</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="main.js"></script>
+<script>
+let gateToken = "";
+let verifyLink = "";
+
+function setQR(){
+  const qrUrl = "/.netlify/functions/qr-code?data=" + encodeURIComponent(verifyLink) + "&t=" + Date.now();
+  qrcode.innerHTML = `
+    <img src="${qrUrl}" alt="QR Code" onerror="
+      document.getElementById('qrcode').innerHTML =
+      '<div class=&quot;msg warning&quot;>تعذر إنشاء QR الآن. استخدم الرابط المكتوب بالأسفل.</div>';
+    ">
+  `;
+}
+
+function makeLinkAndQR(){
+  verifyLink = location.origin + "/verify.html?gate=" + encodeURIComponent(gateToken);
+  token.textContent = gateToken;
+  verifyInput.value = verifyLink;
+  openVerify.href = verifyLink;
+  setQR();
+}
+
+async function copyVerifyUrl(){
+  try{
+    await copyText(verifyInput.value);
+    toast("تم نسخ رابط التحقق", "success");
+  }catch(e){
+    toast("تعذر النسخ التلقائي. انسخ الرابط يدويًا.", "warning");
+  }
+}
+
+async function registerSession(){
+  try{
+    const d = await api("gate-session", {
+      method:"POST",
+      body:JSON.stringify({action:"reuse", gate_token:gateToken})
+    });
+
+    if(d.gate_token && d.gate_token !== gateToken){
+      gateToken = d.gate_token;
+      sessionStorage.setItem("gate_token", gateToken);
+      makeLinkAndQR();
+    }
+  }catch(e){
+    console.log("session registration failed:", e.message);
+    toast("تنبيه: تعذر تثبيت جلسة البوابة، سيتم إعادة المحاولة.", "warning", 2200);
+  }
+}
+
+async function newSession(){
+  gateToken = createGateToken();
+  sessionStorage.setItem("gate_token", gateToken);
+  makeLinkAndQR();
+  await registerSession();
+  await checkStatus();
+  toast("تم إنشاء جلسة جديدة", "success");
+}
+
+async function resetSession(){
+  try{
+    await api("gate-session", {
+      method:"POST",
+      body:JSON.stringify({action:"reset", gate_token:gateToken})
+    });
+  }catch(e){
+    console.log(e.message);
+  }
+
+  statusDisplay.className = "status-box";
+  statusDisplay.innerHTML = `
+    <div class="big-icon">📱</div>
+    <div class="status-text">بانتظار التحقق</div>
+    <div class="small">سيظهر قرار الدخول هنا تلقائيًا بعد إدخال الرقم الوظيفي</div>
+  `;
+  scanTime.textContent = "";
+}
+
+async function init(){
+  liveClock("clock");
+
+  gateToken = sessionStorage.getItem("gate_token");
+  if(!gateToken){
+    gateToken = createGateToken();
+    sessionStorage.setItem("gate_token", gateToken);
+  }
+
+  makeLinkAndQR();
+  await registerSession();
+  await checkStatus();
+}
+
+async function checkStatus(){
+  if(!gateToken) return;
+
+  try{
+    const d = await api("gate-status?gate=" + encodeURIComponent(gateToken));
+
+    if(d.status === "WAITING"){
+      statusDisplay.className = "status-box";
+      statusDisplay.innerHTML = `
+        <div class="big-icon">📱</div>
+        <div class="status-text">بانتظار التحقق</div>
+        <div class="small">سيظهر قرار الدخول هنا تلقائيًا بعد إدخال الرقم الوظيفي</div>
+      `;
+      scanTime.textContent = "";
+      return;
+    }
+
+    const icon = {green:"✅", red:"❌", orange:"🟧"}[d.color] || "❓";
+    statusDisplay.className = "status-box " + esc(d.color);
+    statusDisplay.innerHTML = `
+      <div class="big-icon">${icon}</div>
+      <div class="status-text">${esc(d.text)}</div>
+      <div style="font-size:24px;font-weight:900">${esc(d.employee_name)}</div>
+      <div class="small ltr" style="margin-top:8px">ID: ${esc(d.employee_number)}</div>
+    `;
+    scanTime.textContent = d.time ? "وقت التحقق: " + d.time : "";
+  }catch(e){
+    console.log("status check:", e.message);
+  }
+}
+
+pageReady(() => {
+  init();
+  setInterval(checkStatus, 1000);
+});
+</script>
+</body>
+</html>

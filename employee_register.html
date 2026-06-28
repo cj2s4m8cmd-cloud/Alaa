@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تسجيل موظف جديد | نظام مواقف الطوارئ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="container narrow">
+  <header class="header">
+    <div class="brand">
+      <img src="hospital_logo.png" alt="شعار المستشفى">
+      <div>
+        <h2>تسجيل موظف جديد</h2>
+        <p>طلب اعتماد دخول مواقف الطوارئ</p>
+      </div>
+    </div>
+    <span class="badge">New Request</span>
+  </header>
+
+  <main class="card verify-card">
+    <div style="text-align:center;margin-bottom:18px">
+      <div class="lock-icon">📝</div>
+      <h1>طلب تسجيل موظف</h1>
+      <p class="small">بعد الإرسال سيظهر الطلب في لوحة المشرف للموافقة أو الرفض.</p>
+    </div>
+
+    <div id="msg" style="display:none"></div>
+
+    <form id="registerForm" class="grid" style="grid-template-columns:1fr">
+      <div class="grid">
+        <div class="form-row"><label>الاسم الأول</label><input name="first_name" required></div>
+        <div class="form-row"><label>اسم العائلة</label><input name="last_name" required></div>
+      </div>
+      <div class="form-row"><label>الرقم الوظيفي</label><input name="employee_number" class="input-ltr" required></div>
+      <div class="form-row"><label>المسمى الوظيفي</label><select name="job_title" required><option value="">اختر التخصص</option>
+<option>طبيب طوارئ</option>
+<option>جراحة عامة</option>
+<option>باطني</option>
+<option>تخدير</option>
+<option>أطفال</option>
+<option>أنف أذن حنجرة</option>
+<option>عيون</option>
+<option>مسالك بولية</option>
+<option>أعصاب</option>
+<option>جراحة أعصاب</option>
+<option>طب عام</option></select></div>
+      <div class="form-row"><label>القسم</label><input name="department" placeholder="مثال: الطوارئ" required></div>
+      <div class="form-row"><label>رقم الهاتف</label><input name="phone_number" class="input-ltr" inputmode="tel" required></div>
+      <button class="green">إرسال الطلب</button>
+    </form>
+
+    <div class="hr"></div>
+    <a id="backLink" class="btn secondary" href="verify.html">العودة للتحقق</a>
+  </main>
+</div>
+
+<script src="main.js"></script>
+<script>
+const gate = new URLSearchParams(location.search).get("gate") || "";
+backLink.href = "verify.html?gate=" + encodeURIComponent(gate);
+
+registerForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const done = setLoading(e.submitter, "جاري الإرسال...");
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  body.gate_token = gate;
+
+  try{
+    const d = await api("register", {method:"POST", body:JSON.stringify(body)});
+    setMsg("msg", d.message || "تم حفظ بياناتك بنجاح، وهي الآن بانتظار اعتماد الإدارة.", "success");
+    toast("تم إرسال الطلب بنجاح", "success");
+    e.target.reset();
+  }catch(err){
+    setMsg("msg", err.message, "error");
+  }finally{
+    done();
+  }
+});
+</script>
+</body>
+</html>
